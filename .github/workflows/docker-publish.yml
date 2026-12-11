@@ -9,6 +9,7 @@ on:
       - 'jq/**'
       - 'temporal_admin/**'
       - 'gitlab_runner/**'
+      - 'configure-http-proxy/**'
       - '.github/workflows/docker-publish.yml'
 
 env:
@@ -17,8 +18,10 @@ env:
   DOCKERHUB_REPO_TEMPORAL_ADMIN_TOOLS: ricklin/temporal_admin_tools
   DOCKERHUB_REPO_JQ: ricklin/jq
   DOCKERHUB_REPO_GITLAB_RUNNER: ricklin/gitlab_runner
+  DOCKERHUB_REPO_CONFIGURABLE_HTTP_PROXY: ricklin/configurable-http-proxy
   TERRAFORM_VERSION: 1.13.1
   JQ_VERSION: 1.8.1
+  CHP_VERSION: 4.6.3
 
 jobs:
   echo_context:
@@ -37,6 +40,7 @@ jobs:
       temporal_admin: ${{ steps.filter.outputs.temporal_admin }}
       jq: ${{ steps.filter.outputs.jq }}
       gitlab_runner: ${{ steps.filter.outputs.gitlab_runner }}
+      configure_http_proxy: ${{ steps.filter.outputs.configure_http_proxy }}
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -60,6 +64,9 @@ jobs:
               - '.github/workflows/docker-publish.yml'
             gitlab_runner:
               - 'gitlab_runner/**'
+              - '.github/workflows/docker-publish.yml'
+            configure_http_proxy:
+              - 'configure-http-proxy/**'
               - '.github/workflows/docker-publish.yml'
 
   build-and-push-terraform:
@@ -236,3 +243,38 @@ jobs:
           tags: |
             ${{ env.DOCKERHUB_REPO_GITLAB_RUNNER }}:latest
             ${{ env.DOCKERHUB_REPO_GITLAB_RUNNER }}:${{ steps.vars.outputs.sha_short }}
+
+  build-and-push-configure-http-proxy:
+    needs: detect-changes
+    runs-on: ubuntu-latest
+    if: needs.detect-changes.outputs.configure_http_proxy == 'true'
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Get short commit SHA
+        id: vars
+        run: echo "sha_short=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Build and push configurable-http-proxy image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./configure-http-proxy
+          file: ./configure-http-proxy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            CHP_VERSION=${{ env.CHP_VERSION }}
+          tags: |
+            ${{ env.DOCKERHUB_REPO_CONFIGURABLE_HTTP_PROXY }}:latest
+            ${{ env.DOCKERHUB_REPO_CONFIGURABLE_HTTP_PROXY }}:${{ env.CHP_VERSION }}-${{ steps.vars.outputs.sha_short }}
